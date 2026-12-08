@@ -929,80 +929,20 @@ final class LiveWindowEngine {
                 }
 
                 @Override public boolean restoreRootIfStillEmpty() throws Exception {
-                    // MAIN activities may finish at their root on a presentation display, which has no launcher.
-                    // Restore only this owned app into the same display when Back leaves it empty.
-                    final Window window;
-                    final String windowId, componentFlat;
-                    final int user;
+                    // Fork change: upstream relaunched the finished component here because a
+                    // presentation display has no launcher to land on. That makes a user-initiated
+                    // Back gesture look like an immediate restart. Report the exit instead so the
+                    // UI removes the card and returns focus to the previously used app.
                     synchronized (LiveWindowEngine.this) {
-                        window = windows.get(id);
+                        Window window = windows.get(id);
                         if (!canPresentInput(id) || window == null || !window.active
-                                || expectedWindowId[0] == null || !expectedWindowId[0].equals(window.windowId)) {
-                            return false;
-                        }
-                        windowId = window.windowId;
-                        componentFlat = window.component;
-                        user = window.user;
-                    }
-                    LiveTaskCompat tasks = LiveTaskCompat.connect();
-                    java.util.Set<Integer> priorTaskIds = new java.util.HashSet<>();
-                    for (LiveTaskCompat.Root task : tasks.rootsOnDisplay(id)) {
-                        priorTaskIds.add(task.id);
-                        if (task.displayId == id && task.visible && task.topActivity != null) return true;
-                    }
-                    ComponentName component = ComponentName.unflattenFromString(componentFlat);
-                    if (component == null) return false;
-                    ActivityInfo info = user == ownerUser
-                            ? AppLaunchEntries.find(context.getPackageManager(), component)
-                            : new CloneApplications(context, ownerUser).find(component, user);
-                    if (info == null) return false;
-                    boolean additional = new cn.paperfly.workbench.model.AppTarget(
-                            windowId, componentFlat, user).additionalInstance();
-                    synchronized (LiveWindowEngine.this) {
-                        if (!canPresentInput(id) || windows.get(id) != window
-                                || !window.active || !windowId.equals(window.windowId)) {
+                                || expectedWindowId[0] == null
+                                || !expectedWindowId[0].equals(window.windowId)) {
                             return false;
                         }
                     }
-                    WorkbenchService.CommandResult restored = launchOnDisplay(
-                            AppLaunchEntries.component(info), user, id, additional);
-                    Log.i("WorkbenchLive", "BACK_ROOT_RESTORE display=" + id + " ok=" + restored.ok());
-                    if (!restored.ok()) return false;
-                    List<LiveTaskCompat.Root> spawnedRoots = new ArrayList<>();
-                    for (LiveTaskCompat.Root task : tasks.rootsOnDisplay(id)) {
-                        if (!priorTaskIds.contains(task.id) && task.displayId == id && task.userId == user
-                                && task.token != null && task.baseActivity != null
-                                && component.getPackageName().equals(task.baseActivity.getPackageName())) {
-                            spawnedRoots.add(task);
-                        }
-                    }
-                    boolean valid;
-                    synchronized (LiveWindowEngine.this) {
-                        boolean sameWindow = windows.get(id) == window && windowId.equals(window.windowId);
-                        valid = stagePresented && sameWindow;
-                        if (sameWindow) {
-                            for (LiveTaskCompat.Root task : spawnedRoots) {
-                                if (valid && window.area != null) window.area.attach(task.token);
-                                rememberTask(window, task);
-                            }
-                        }
-                    }
-                    if (!valid) {
-                        if (!spawnedRoots.isEmpty()) {
-                            List<TaskHandoff.Task> orphaned = new ArrayList<>(spawnedRoots.size());
-                            for (LiveTaskCompat.Root task : spawnedRoots) {
-                                orphaned.add(new TaskHandoff.Task(task.id, id, user, task.token));
-                            }
-                            try { LiveTaskHandoff.returnTasksBehind(orphaned); }
-                            catch (Exception | LinkageError cleanup) {
-                                Log.w("WorkbenchLive", "Unable to hand off orphaned back-restore task display=" + id, cleanup);
-                            }
-                        }
-                        return false;
-                    }
-                    if (!spawnedRoots.isEmpty()) {
-                        syncWindowStatusBarInset(window, spawnedRoots.get(spawnedRoots.size() - 1));
-                    }
+                    Log.i("WorkbenchLive", "BACK_ROOT_EXIT display=" + id);
+                    notifyWindowExited(id);
                     return true;
                 }
             });
