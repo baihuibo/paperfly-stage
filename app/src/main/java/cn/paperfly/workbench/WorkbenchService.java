@@ -48,7 +48,7 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     private IBinder.DeathRecipient sessionDeath;
     // Fork addition: service-to-UI notification when the focused app exits its virtual display.
     private volatile IWindowExitCallback exitCallback;
-    private IBinder exitCallbackDeath;
+    private IBinder.DeathRecipient exitCallbackDeath;
 
     WorkbenchService(int ownerUid, Context serviceContext, boolean legacyWindows) {
         this.ownerUid = ownerUid;
