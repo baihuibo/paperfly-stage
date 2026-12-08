@@ -33,8 +33,9 @@ public class FocusHistoryTest {
         history.record(1);
         history.record(2);
         history.record(3);
-        assertEquals(1, history.previous(Arrays.asList(1, 3)));
-        assertEquals(-1, history.previous(Collections.singletonList(3)));
+        // Most recent still available is 3 (2 was used but is no longer available).
+        assertEquals(3, history.previous(Arrays.asList(1, 3)));
+        assertEquals(3, history.previous(Collections.singletonList(3)));
         assertEquals(-1, history.previous(Collections.<Integer>emptyList()));
     }
 
