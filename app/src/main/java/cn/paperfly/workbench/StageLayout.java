@@ -6,13 +6,15 @@ import cn.paperfly.workbench.model.WorkspaceStyle;
 final class StageLayout {
     static final float SIDE_YAW = 28f;
     static final float DOCK_INSET_DP = 62;
+    /** Fixed strip kept under the primary card for the dock-reveal pill when an auto-hiding dock collapses on a phone. */
+    static final float DOCK_REVEAL_RESERVE_DP = 38f;
     static final float PRIMARY_HORIZONTAL_MARGIN_DP = 8;
     static final float PHONE_TOP_RAIL_MAX_WIDTH_DP = 600f;
     static final float PHONE_LANDSCAPE_MAX_HEIGHT_DP = 500f;
     static final float PHONE_LANDSCAPE_MAX_STATUS_BAR_DP = 34f;
     static final float PHONE_LANDSCAPE_RAIL_MAX_ASPECT_RATIO = 1.6f;
     static final float SIDE_RAIL_MAX_ASPECT_RATIO = 1.8f;
-    static final float TOP_RAIL_HANDLE_GAP_DP = 10f;
+    static final float TOP_RAIL_HANDLE_GAP_DP = 8f;
     static final float TOP_RAIL_DOCK_GAP_DP = 8f;
     // iQOO reference: far/near vertical edges ≈ 0.917, with a shared vertical vanishing point.
     static final float SIDE_EDGE_RATIO = 11f / 12f;
@@ -121,6 +123,17 @@ final class StageLayout {
         boolean phonePortrait = portrait() && width / density < PHONE_TOP_RAIL_MAX_WIDTH_DP;
         return !(dockAutoHide && (topRail() || phoneLandscape() || (style.railHidden && phonePortrait)));
     }
+    /**
+     * Canvas reserve that stays constant across dock show/hide transitions. Auto-hide layouts used
+     * to reserve nothing, so the persistent reveal pill overlapped the primary app's bottom bar.
+     * Reserving the pill strip unconditionally keeps the canvas size stable (no app reconfiguration)
+     * while placing the pill in dead space instead of on top of the app.
+     */
+    boolean reservesRevealPillStrip(boolean dockVisible, boolean dockAutoHide) {
+        if (fullscreen || !dockVisible || !dockAutoHide) return false;
+        boolean phonePortrait = portrait() && width / density < PHONE_TOP_RAIL_MAX_WIDTH_DP;
+        return topRail() || phoneLandscape() || (style.railHidden && phonePortrait);
+    }
     float dockInsetDp() { return topRail() || phoneLandscape() ? DOCK_INSET_DP + TOP_RAIL_DOCK_GAP_DP : DOCK_INSET_DP; }
     int gap() { return dp(portrait() ? 8 : 12); }
     float railLeft() { return topRail() ? dp(PRIMARY_HORIZONTAL_MARGIN_DP) : (style.railRight ? width - railWidth() : 0); }
@@ -137,7 +150,9 @@ final class StageLayout {
     float railBadgeSize() { return topRail() ? topRailHeight() : railCardHeight(); }
     float railItem() { return (topRail() ? topRailCardWidth() : railCardHeight()) + railGap(); }
     private float topRailBaseHeight() {
-        return Math.max(dp(72), Math.min(dp(116), Math.round(height * .145f)));
+        // Fork change: phone screens are wide-and-short; the original 116dp cap ate too much of the
+        // primary app. Cap at 80dp and lower the height ratio so tall phones do not saturate it.
+        return Math.max(dp(56), Math.min(dp(80), Math.round(height * .10f)));
     }
     private float topRailHeight() {
         float base = topRailBaseHeight();

@@ -591,6 +591,36 @@ public class StageLayoutTest {
             }
     }
 
+    @Test public void phoneTopRailStaysCompactTallPhoneDoesNotSaturateHeight(){
+        float density=2.625f;
+        WorkspaceStyle base=WorkspaceStyle.DEFAULT;
+        WorkspaceStyle top=new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,
+                112,190,.19f,false,WorkspaceStyle.CARDS_DEFAULT,1f,"",0,true,true);
+        StageLayout normalPhone=new StageLayout(1080,2400,density,false,6,top);
+        StageLayout tallPhone=new StageLayout(1080,3200,density,false,6,top);
+        // Fork: top rail is capped at 80dp so wide-and-short phone screens keep the app usable.
+        assertTrue(normalPhone.railHeight()<=Math.round(80*density));
+        assertEquals(normalPhone.railHeight(),tallPhone.railHeight(),0);
+        assertTrue(normalPhone.railHeight()<Math.round(116*density));
+        // Primary card starts right below the shortened rail and handle gap.
+        assertEquals(normalPhone.railBottom()+Math.round(StageLayout.TOP_RAIL_HANDLE_GAP_DP*density),
+                normalPhone.target(0,0).top,.001f);
+    }
+
+    @Test public void revealPillStripIsReservedOnlyForAutoHidePhoneLayouts(){
+        WorkspaceStyle base=WorkspaceStyle.DEFAULT;
+        WorkspaceStyle top=new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,
+                112,190,.19f,false,WorkspaceStyle.CARDS_DEFAULT,1f,"",0,true,true);
+        StageLayout phonePortrait=new StageLayout(1080,2400,2.625f,false,5,top);
+        assertTrue(phonePortrait.reservesRevealPillStrip(true,true));
+        assertFalse(phonePortrait.reservesRevealPillStrip(true,false));
+        assertFalse(phonePortrait.reservesRevealPillStrip(false,true));
+        assertFalse(new StageLayout(1080,2400,2.625f,true,5,top).reservesRevealPillStrip(true,true));
+        // Auto-hide layouts must NOT reserve the full dock canvas: the reveal strip is display-only.
+        assertFalse(phonePortrait.reservesDockCanvas(true,true));
+        assertTrue(phonePortrait.reservesDockCanvas(true,false));
+    }
+
     private WorkspaceStyle cardMode(int mode){
         WorkspaceStyle base=WorkspaceStyle.DEFAULT;
         return new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,112,190,.19f,false,mode,1f,"",0,true);

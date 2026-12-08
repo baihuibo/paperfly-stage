@@ -1580,7 +1580,15 @@ public final class StageActivity extends Activity {
             geometryDockVisible=dockVisible;
             geometryDockAutoHide=dockAutoHide;
         }
-        geometry.dockInset=dockShown&&presentation.showsDock()?dp(geometry.dockInsetDp()):0;
+        // Fork change: when the dock auto-hides on a phone, the persistent "显示 Dock" pill used to
+        // overlap the primary app's bottom bar. Keep a fixed reveal strip so the pill sits in dead
+        // space. Math.max preserves the taller full-dock reserve while the dock is actually shown.
+        // Canvas logical size comes from window metrics, so this display-only reserve cannot
+        // reconfigure the app or trigger RESIZE_EMPTY_RESTORE.
+        float revealStrip=geometry.reservesRevealPillStrip(dockVisible,dockAutoHide)
+                ?dp(StageLayout.DOCK_REVEAL_RESERVE_DP):0;
+        float shownDock=dockShown&&presentation.showsDock()?dp(geometry.dockInsetDp()):0;
+        geometry.dockInset=Math.max(revealStrip,shownDock);
         return geometry;
     }
     private StageLayout canvasLayout(){return canvasLayout(false);}
