@@ -8,7 +8,7 @@ import org.json.JSONObject;
 
 /** Stable Android releases published by the project's public GitHub repository. */
 final class GitHubRelease {
-    private static final String REPOSITORY = "businiaoyo/paperfly-stage";
+    private static final String REPOSITORY = "baihuibo/paperfly-stage";
     static final String PAGE = "https://github.com/" + REPOSITORY + "/releases/latest";
     static final URI LATEST = URI.create("https://api.github.com/repos/" + REPOSITORY + "/releases/latest");
     private static final Pattern VERSION =
