@@ -10,7 +10,7 @@ import org.junit.Test;
 public class GitHubReleaseTest {
     private static final String VERSION = "1.10.2";
     private static final String NAME = "OpenWorkbench-" + VERSION + "-public-debug.apk";
-    private static final String DOWNLOAD = "https://github.com/businiaoyo/paperfly-stage/releases/download/v" + VERSION + "/" + NAME;
+    private static final String DOWNLOAD = "https://github.com/baihuibo/paperfly-stage/releases/download/v" + VERSION + "/" + NAME;
     private static final String SHA256 = "a".repeat(64);
 
     private JSONObject apk() throws Exception {
@@ -54,7 +54,7 @@ public class GitHubReleaseTest {
         for (Object[] item : new Object[][]{
                 {"name", "other.apk"}, {"state", "new"}, {"size", UpdateRelease.MAX_APK_BYTES + 1},
                 {"digest", "sha256:abc"}, {"digest", JSONObject.NULL},
-                {"browser_download_url", DOWNLOAD.replace("/businiaoyo/", "/another-owner/")},
+                {"browser_download_url", DOWNLOAD.replace("/baihuibo/", "/another-owner/")},
                 {"browser_download_url", DOWNLOAD.replace("https:", "http:")},
                 {"browser_download_url", DOWNLOAD + "?extra=1"}
         }) {
