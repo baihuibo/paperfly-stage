@@ -46,6 +46,9 @@ public class WorkbenchService extends IWorkbenchService.Stub {
 
     private volatile IBinder session;
     private IBinder.DeathRecipient sessionDeath;
+    // Fork addition: service-to-UI notification when the focused app exits its virtual display.
+    private volatile IWindowExitCallback exitCallback;
+    private IBinder exitCallbackDeath;
 
     WorkbenchService(int ownerUid, Context serviceContext, boolean legacyWindows) {
         this.ownerUid = ownerUid;
@@ -120,7 +123,46 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         if (session != null && sessionDeath != null) session.unlinkToDeath(sessionDeath, 0);
         session = null;
         sessionDeath = null;
+        clearExitCallback();
     }
+    private void clearExitCallback() {
+        IWindowExitCallback callback = exitCallback;
+        exitCallback = null;
+        if (callback != null && exitCallbackDeath != null) {
+            try { callback.asBinder().unlinkToDeath(exitCallbackDeath, 0); } catch (Throwable ignored) {}
+        }
+        exitCallbackDeath = null;
+        liveEngine.setExitCallback(null);
+    }
+
+    // Fork addition: the UI registers a callback to learn that its focused app exited.
+    @Override public synchronized void registerExitCallback(IBinder token, IWindowExitCallback cb) {
+        checkCaller();
+        if (token == null || !token.equals(session)) throw new SecurityException("工作台会话已结束");
+        if (cb == null) return;
+        clearExitCallback();
+        exitCallback = cb;
+        exitCallbackDeath = () -> {
+            synchronized (WorkbenchService.this) {
+                if (exitCallback == cb) clearExitCallback();
+            }
+        };
+        try { cb.asBinder().linkToDeath(exitCallbackDeath, 0); } catch (RemoteException ignored) {}
+        liveEngine.setExitCallback(exitCallbackForEngine);
+    }
+
+    @Override public synchronized void unregisterExitCallback(IBinder token, IWindowExitCallback cb) {
+        if (cb == null || cb != exitCallback) return;
+        clearExitCallback();
+    }
+
+    // Stable indirector so the engine never holds the IBinder directly across re-registration.
+    private final LiveWindowEngine.ExitCallback exitCallbackForEngine =
+            displayId -> {
+                IWindowExitCallback cb = exitCallback;
+                if (cb == null) return;
+                try { cb.onWindowExited(displayId); } catch (RemoteException ignored) {}
+            };
     private void attachSession(IBinder token) throws RemoteException {
         if (token == null) throw new SecurityException("Missing stage session");
         if (token == session) return;

@@ -23,8 +23,23 @@ import java.util.Map;
 /** Helper-owned displays feed app-owned Surfaces directly. No screenshots or video encoding. */
 @SuppressLint({"PrivateApi", "BlockedPrivateApi"})
 final class LiveWindowEngine {
+    /** Fork addition: notified when the focused app has exited its virtual display. */
+    interface ExitCallback { void onWindowExited(int displayId); }
+
     private final Context context;
     private final int ownerUser;
+    private volatile ExitCallback exitCallback;
+    private final java.util.Set<Integer> exitedNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    void setExitCallback(ExitCallback callback) { this.exitCallback = callback; }
+
+    private void notifyWindowExited(int displayId) {
+        if (!exitedNotified.add(displayId)) return; // notify once per display
+        ExitCallback callback = exitCallback;
+        if (callback != null) callback.onWindowExited(displayId);
+    }
+
+    private void clearWindowExited(int displayId) { exitedNotified.remove(displayId); }
     private final Map<Integer, Window> windows = new java.util.concurrent.ConcurrentHashMap<>();
     private Object inputManager;
     private Method inject, setDisplay;
@@ -1009,13 +1024,23 @@ final class LiveWindowEngine {
                 }
                 focusedDisplay = -1;
                 int expectedUser=window==null?ownerUser:window.user;
-                if (id != 0 && window != null && stagePresented && !hasVisibleTaskOnDisplay(tasks, id)
+                if (EmptyDisplayRecovery.ENABLE_FOCUS_EMPTY_RESTORE
+                        && id != 0 && window != null && stagePresented && !hasVisibleTaskOnDisplay(tasks, id)
                         && isHostVisible(tasks)
                         && window.recovery.tryBeginFocusRecovery(SystemClock.uptimeMillis())) {
                     String expectedWindowId = window.windowId;
                     recoveryScheduler.execute(() -> recoverEmptyDisplay(id, window, expectedWindowId, id, "FOCUS_EMPTY_RESTORE"));
                     return;
                 }
+                // Fork change: a focused card whose app has exited must not silently relaunch.
+                // Notify the UI so it can remove the card and return focus to the previous app.
+                if (!EmptyDisplayRecovery.ENABLE_FOCUS_EMPTY_RESTORE
+                        && id != 0 && window != null && stagePresented
+                        && !hasVisibleTaskOnDisplay(tasks, id) && isHostVisible(tasks)) {
+                    notifyWindowExited(id);
+                    return;
+                }
+                clearWindowExited(id); // task is visible again — reset the one-shot notification
                 tasks.focusDisplay(id, host, expectedUser);
                 LiveTaskCompat.Root focused = tasks.focusedRoot();
                 if (focused == null || focused.displayId != id || focused.userId != expectedUser) return;
@@ -1509,6 +1534,7 @@ final class LiveWindowEngine {
             }
             windows.remove(id);
             cancelPostResizeRecovery(window);
+            clearWindowExited(id);
             if(focusedDisplay==id)focusedDisplay=-1;
             if(power!=null)power.forget(id);
             orientationWatcher.forget(window.taskId);
@@ -1548,6 +1574,7 @@ final class LiveWindowEngine {
         }
         windows.remove(id);
         cancelPostResizeRecovery(window);
+        clearWindowExited(id);
         if(focusedDisplay==id)focusedDisplay=-1;
         if(power!=null)power.forget(id);
         orientationWatcher.forget(window.taskId);

@@ -90,6 +90,16 @@ public final class StageActivity extends Activity {
     private Runnable deferredStageSelectionAfter;
     private final CardSession slots=new CardSession();
     private final List<AppWindow> windows=new ArrayList<>();
+    // Fork change: remembers the actual order in which cards were focused so dismissing the
+    // current app can return to the previously used one (or an empty shell).
+    private final FocusHistory focusHistory=new FocusHistory(16);
+    // Fork addition: service notifies us when the focused app has exited its display.
+    private final IWindowExitCallback exitCallback=new IWindowExitCallback.Stub() {
+        @Override public void onWindowExited(int displayId) {
+            main.post(()->handleWindowExited(displayId));
+        }
+    };
+    private boolean exitCallbackRegistered;
     private final WindowLoadQueue<LoadRequest> loads=new WindowLoadQueue<>();
     private final Runnable loadTick=this::advanceLoads;
     private boolean restoring;
@@ -451,6 +461,7 @@ public final class StageActivity extends Activity {
         }
         if(service!=connected){focusGate.invalidate();inputStatusVerified=false;}
         service=connected;checkInputStatus();
+        registerExitCallback();
         if(draft==null)return;
         if(!started&&!backdropHost.isSceneReady()){scene.post(this::connect);return;}
         if(!started){started=true;restoring=true;
@@ -1463,6 +1474,7 @@ public final class StageActivity extends Activity {
         for(AppWindow other:windows)other.cancelTouch();
         boolean wasPrimary=slots.primaryCard(w.id),selected=slots.select(w.id);
         if(selected){
+            focusHistory.record(w.id);
             boolean stale=cardHasStaleCanvas(w.id);
             boolean orientationChanged=!wasPrimary&&stale&&cardHasOrientationMismatch(w.id);
             presentation.deferPrimaryCanvas(wasPrimary,stale&&!orientationChanged);arrange(true);
@@ -2612,12 +2624,44 @@ public final class StageActivity extends Activity {
         w.removed=true;if(w.load!=null){loads.cancel(w.load,android.os.SystemClock.uptimeMillis());w.load=null;}w.cancelTouch();canvasBudget.release(w.id);windows.remove(w);slots.remove(w.id);layoutDirty=true;scene.removeView(w);scene.removeView(w.badge);scene.removeView(w.chrome);
         if(pendingSelection==w.id)pendingSelection=-1;
         if(touchedSide==w){touchedSide=null;trackingRail=false;}
+        // Fork change: resolve the previously focused surviving app before dropping this one from
+        // the history, then make it primary so focus returns there instead of an arbitrary card.
+        java.util.List<Integer> survivingIds=new ArrayList<>();for(AppWindow left:windows)survivingIds.add(left.id);
+        int previous=focusHistory.previous(survivingIds);
+        focusHistory.forget(w.id);
+        final AppWindow returnTo=previous>=0?byId(previous):null;
         IWorkbenchService remote=service;if(remote!=null&&w.display>=0)worker.execute(()->{try{remote.closeLiveWindow(w.display,session);}catch(Exception ignored){}finally{main.post(this::focusCurrent);}});
         AppWindow promoted=primary();arrange(true);
         if(promoted!=null)ensureCardLoading(promoted,true);
-        if(promoted!=null&&promoted.id!=previousPrimary&&railNeedsResume(promoted))resumeRailCard(promoted,this::focusCurrent,null);
+        if(returnTo!=null&&!returnTo.removed){
+            // Return focus to the app the user actually used before this one.
+            select(returnTo);
+        }else if(promoted!=null&&promoted.id!=previousPrimary&&railNeedsResume(promoted))resumeRailCard(promoted,this::focusCurrent,null);
         else focusCurrent();
         changed();
+    }
+    // Fork addition: register/unregister the exit callback alongside the service session.
+    private void registerExitCallback(){
+        if(exitCallbackRegistered||service==null)return;
+        try{service.registerExitCallback(session,exitCallback);exitCallbackRegistered=true;}
+        catch(Exception ignored){}
+    }
+    private void unregisterExitCallback(){
+        if(!exitCallbackRegistered||service==null){exitCallbackRegistered=false;return;}
+        exitCallbackRegistered=false;
+        try{service.unregisterExitCallback(session,exitCallback);}catch(Exception ignored){}
+    }
+    // Called on the main thread when the service reports the focused app has exited.
+    private void handleWindowExited(int displayId){
+        if(ending||paused||stopped)return;
+        AppWindow exited=null;
+        for(AppWindow w:windows)if(w.display==displayId&&!w.removed){exited=w;break;}
+        if(exited==null)return;
+        // A display can momentarily look empty during rotation/resize. Ignore while the window is
+        // still loading, resizing, or a surface reclaim is in flight.
+        if(exited.closing||!exited.ready||stageSurfaceBlocksInput(exited)||railNeedsResume(exited))return;
+        notice(exited.name+" 已退出");
+        remove(exited);
     }
     private AppWindow byId(int id){for(AppWindow w:windows)if(w.id==id)return w;return null;}
     private void pickApp(){pickApp(null);}
@@ -3190,7 +3234,7 @@ public final class StageActivity extends Activity {
         else if(StagePresentation.shouldSnapshotOnStop(ending,started,isChangingConfigurations(),
                 externalPicker,stageBackgroundPrepared,false,interactive))snapshotStageTasks();
     }
-    @Override protected void onDestroy(){main.removeCallbacks(relaxRefreshRate);main.removeCallbacks(flushPendingImeCompat);unregisterDefaultImeObserver();unregisterScreenOffUnlockReceiver();if(rotationController!=null)rotationController.onDestroy();if(touchLayer!=null)touchLayer.close();if(imeLayer!=null)imeLayer.close();if(backGesture!=null)backGesture.close();if(active.get()==this)active.clear();BridgeState.remove(bridgeListener);if(!ending)release();ending=true;worker.shutdown();sampler.shutdown();icons.shutdownNow();background.close();dockRecents.close();dockVisibility.close();if(dockCatalog!=null)dockCatalog.close();if(packageEvents!=null)packageEvents.close();super.onDestroy();}
+    @Override protected void onDestroy(){main.removeCallbacks(relaxRefreshRate);main.removeCallbacks(flushPendingImeCompat);unregisterDefaultImeObserver();unregisterScreenOffUnlockReceiver();if(rotationController!=null)rotationController.onDestroy();unregisterExitCallback();if(touchLayer!=null)touchLayer.close();if(imeLayer!=null)imeLayer.close();if(backGesture!=null)backGesture.close();if(active.get()==this)active.clear();BridgeState.remove(bridgeListener);if(!ending)release();ending=true;worker.shutdown();sampler.shutdown();icons.shutdownNow();background.close();dockRecents.close();dockVisibility.close();if(dockCatalog!=null)dockCatalog.close();if(packageEvents!=null)packageEvents.close();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration config){
         liveReflow=false;dismissDockInteraction();
         for(AppWindow w:windows)w.cancelTouch();

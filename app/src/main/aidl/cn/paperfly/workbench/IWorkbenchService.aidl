@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.Surface;
 import android.view.MotionEvent;
 import android.view.KeyEvent;
+import cn.paperfly.workbench.IWindowExitCallback;
 
 interface IWorkbenchService {
     String diagnostics() = 1;
@@ -38,5 +39,7 @@ interface IWorkbenchService {
     Bundle reconfigureLiveWindow(int displayId, int width, int height, int density, boolean fullscreen, boolean ignoreSizeRestrictions, IBinder session) = 31;
     Bundle liveInputStatus(IBinder session) = 32;
     Bundle runningBackgroundApps() = 33;
+    oneway void registerExitCallback(IBinder session, IWindowExitCallback cb) = 34;
+    oneway void unregisterExitCallback(IBinder session, IWindowExitCallback cb) = 35;
     void destroy() = 16777114;
 }
