@@ -26,11 +26,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 34
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      # ubuntu-latest ships cmdline-tools and the SDK preinstalled. setup-android@v3
+      # internally runs `sdkmanager tools`, a package Google retired, so it fails.
+      - name: Install Android SDK 34 via runner's sdkmanager
+        run: |
+          SDKROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDKROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then echo "::error::sdkmanager not found under $SDKROOT"; exit 1; fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
