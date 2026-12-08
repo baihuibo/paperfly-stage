@@ -1472,9 +1472,12 @@ public final class StageActivity extends Activity {
         if(draft!=null)draft.options(draft.snapshot().options.remember(w.component));
         if(!w.ready){saveState();arrange(true);refreshDock();pendingSelection=w.id;boolean wasFailed=w.failed;ensureCardLoading(w,true);if(!wasFailed&&w.available){notice("正在打开 "+w.name);syncRailActivity();}return;}pendingSelection=-1;
         for(AppWindow other:windows)other.cancelTouch();
+        // StageSlots.select() returns false when w is already primary. Focus history must still
+        // record it, otherwise the first app is never in history and dismissing the current one
+        // cannot find a previous app to return to.
+        focusHistory.record(w.id);
         boolean wasPrimary=slots.primaryCard(w.id),selected=slots.select(w.id);
         if(selected){
-            focusHistory.record(w.id);
             boolean stale=cardHasStaleCanvas(w.id);
             boolean orientationChanged=!wasPrimary&&stale&&cardHasOrientationMismatch(w.id);
             presentation.deferPrimaryCanvas(wasPrimary,stale&&!orientationChanged);arrange(true);
@@ -2653,13 +2656,19 @@ public final class StageActivity extends Activity {
     }
     // Called on the main thread when the service reports the focused app has exited.
     private void handleWindowExited(int displayId){
+        android.util.Log.i("WorkbenchScene","WINDOW_EXIT_CALLBACK display="+displayId
+                +" ending="+ending+" paused="+paused+" stopped="+stopped);
         if(ending||paused||stopped)return;
         AppWindow exited=null;
         for(AppWindow w:windows)if(w.display==displayId&&!w.removed){exited=w;break;}
-        if(exited==null)return;
+        if(exited==null){android.util.Log.i("WorkbenchScene","WINDOW_EXIT_NO_WINDOW display="+displayId);return;}
         // A display can momentarily look empty during rotation/resize. Ignore while the window is
         // still loading, resizing, or a surface reclaim is in flight.
-        if(exited.closing||!exited.ready||stageSurfaceBlocksInput(exited)||railNeedsResume(exited))return;
+        android.util.Log.i("WorkbenchScene","WINDOW_EXIT_GATE id="+exited.id+" display="+displayId
+                +" closing="+exited.closing+" ready="+exited.ready
+                +" surfaceBlocked="+stageSurfaceBlocksInput(exited)+" railResume="+railNeedsResume(exited));
+        // The helper already confirmed the task is gone. Rotation/resize guards belong there;
+        // re-checking them here used to leave a dead card and an empty primary window.
         notice(exited.name+" 已退出");
         remove(exited);
     }
